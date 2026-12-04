@@ -17,20 +17,50 @@ function drawStill(){if(!photo)return;const c=$("#videoCanvas"),ctx=c.getContext
 $("#generateBtn").addEventListener("click",async()=>{const prompt=$("#imagePrompt").value.trim();if(!photo){toast("Upload your photo first.");return}if(!prompt){toast("Describe the movement first.");return}if(generationMode==="ai"){await generateAiVideo(prompt);return}if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){toast("Your browser does not support local video recording. Try Chrome.");return}await renderVideo(prompt)});
 
 async function generateAiVideo(prompt){
- const button=$("#generateBtn");button.disabled=true;button.textContent="Sending to LTX-2.3…";$("#renderProgress").classList.remove("hidden");$("#downloadLink").classList.add("hidden");$("#renderStatus").textContent="Connecting to LTX-2.3 public GPU…";$("#renderPercent").textContent="Waiting";$("#progressBar").style.width="8%";
- let statusTimer=setInterval(()=>{const s=$("#renderStatus");const msgs=["Connecting to LTX-2.3 free GPU…","Waiting in the public GPU queue…","LTX-2.3 is generating video and audio…","Finishing your video…"];s.textContent=msgs[Math.floor(Date.now()/9000)%msgs.length]},9000);
+ const button=$("#generateBtn");button.disabled=true;button.textContent="Connecting to free AI…";$("#renderProgress").classList.remove("hidden");$("#downloadLink").classList.add("hidden");$("#renderStatus").textContent="Connecting directly to Hugging Face…";$("#renderPercent").textContent="Waiting";$("#progressBar").style.width="5%";
  try{
-  const form=new FormData();const blob=await (await fetch(photoUrl)).blob();form.append("image",blob,$("#imageInput").files[0]?.name||"photo.jpg");const requestedDuration=Number($("#duration").value)||3;const durationSeconds=Math.min(requestedDuration,10);const styledPrompt=prompt+"\nVisual direction: "+$("#style").value+". Preserve the main subject and create smooth, physically plausible cinematic motion. Generate synchronized audio throughout the full clip, with natural scene ambience and the exact requested spoken dialogue when the prompt asks for speech. Do not return a silent video.";const ratio=photo.width/photo.height;const width=ratio>1.2?768:ratio<0.85?512:768;const height=ratio>1.2?512:ratio<0.85?768:768;form.append("params",JSON.stringify({prompt:styledPrompt,durationSeconds,width,height}));
-  const response=await fetch("/api/generate",{method:"POST",body:form});
-  if(!response.ok){let msg="LTX-2.3 generation failed ("+response.status+").";try{const data=await response.json();msg=data.error||msg}catch{}throw new Error(msg)}
-  if(!response.body)throw new Error("The AI service returned no result stream.");
-  const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="",videoUrl=null,usedProvider="Free AI provider";
-  while(true){const part=await reader.read();if(part.done)break;buffer+=decoder.decode(part.value,{stream:true});const events=buffer.split("\n\n");buffer=events.pop()||"";for(const raw of events){let name="message",data=[];for(const line of raw.split("\n")){if(line.startsWith("event:"))name=line.slice(6).trim();if(line.startsWith("data:"))data.push(line.slice(5).trim())}if(name==="error")throw new Error(data.join("\n")||"The public GPU reported an error.");if(name==="complete"){const payload=JSON.parse(data.join("\n"));const first=Array.isArray(payload)?payload[0]:null;videoUrl=typeof first==="string"?first:first?.url||(first?.path?first.path:null);usedProvider=first?.provider||usedProvider;if(!videoUrl)throw new Error("The AI finished but returned no video URL.");break}}if(videoUrl)break}
-  if(!videoUrl)throw new Error("The GPU queue closed before returning a video. Please retry.");
-  let finalUrl="/api/video?url="+encodeURIComponent(videoUrl);
-  if(voiceBlob){$("#renderStatus").textContent="Adding your voice track…";const mixedBlob=await muxVideoWithAudio(videoUrl,voiceBlob);finalUrl=URL.createObjectURL(mixedBlob);}
-  let video=$("#aiResultVideo");if(!video){video=document.createElement("video");video.id="aiResultVideo";video.controls=true;video.playsInline=true;video.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05070b;z-index:2";$("#previewFrame").appendChild(video)}video.src=finalUrl;video.classList.remove("hidden");$("#previewPlaceholder").classList.add("hidden");const link=$("#downloadLink");link.href=finalUrl;link.download=voiceBlob?"ap-ai-video-with-audio.webm":"ap-ai-video.mp4";link.classList.remove("hidden");$("#renderStatus").textContent=voiceBlob?usedProvider+" · video + voice ready":usedProvider+" · video ready";$("#renderPercent").textContent="Ready";$("#progressBar").style.width="100%";projects.unshift({id:Date.now(),title:prompt.slice(0,60),prompt,seconds:durationSeconds,ratio:$("#ratio").value,language:voiceBlob?"AI video + uploaded voice":"AI video · generated synchronized audio",style:usedProvider,date:new Date().toISOString()});projects=projects.slice(0,50);save();toast("Your "+durationSeconds+" second AI video is ready. Download it now.");
- }catch(error){$("#renderStatus").textContent="AI generation unavailable";$("#renderPercent").textContent="Retry";toast(error.message||"Free GPU unavailable. Try again later.")}finally{clearInterval(statusTimer);button.disabled=false;button.innerHTML=generationMode==="ai"?"Generate LTX-2.3 video <span>↗</span>":"Create local video <span>↗</span>"}
+  const file=$("#imageInput").files?.[0];if(!file)throw new Error("Please reselect your image and try again.");
+  const durationSeconds=Math.min(10,Math.max(1,Number($("#duration").value)||10));
+  const styledPrompt=prompt+"\nVisual direction: "+$("#style").value+". Preserve the main subject and create smooth, physically plausible cinematic motion. Generate synchronized audio throughout the full clip, with natural scene ambience and the exact requested spoken dialogue when the prompt asks for speech. Do not return a silent video.";
+  const ratio=photo.width/photo.height,width=ratio>1.2?768:ratio<0.85?512:768,height=ratio>1.2?512:ratio<0.85?768:768;
+  $("#renderStatus").textContent="Loading the official Gradio client…";
+  const {Client,handle_file}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
+  const app=await Client.connect("Lightricks/LTX-2-3");
+  $("#renderStatus").textContent="Submitting your 10-second video to the free GPU queue…";
+  const seed=Math.floor(Math.random()*2147483647);
+  const job=app.submit("/generate_video",[handle_file(file),styledPrompt,durationSeconds,false,seed,true,height,width]);
+  let output=null;
+  for await(const message of job){
+   if(message.type==="status"){
+    const position=message.position;
+    $("#renderStatus").textContent=Number.isFinite(position)?"Waiting in free GPU queue · position "+position:"Generating video and synchronized audio…";
+    $("#renderPercent").textContent="Working";
+    $("#progressBar").style.width="35%";
+   }
+   if(message.type==="data"){output=message.data;break}
+  }
+  if(!output)throw new Error("The free GPU queue ended without returning a video. Please try again.");
+  const videoObject=Array.isArray(output)?output[0]:output;
+  function locate(v){
+   if(!v)return null;
+   if(typeof v==="string")return v;
+   if(Array.isArray(v)){for(const x of v){const found=locate(x);if(found)return found}return null}
+   if(typeof v==="object"){for(const k of ["url","video","path","value","data"]){if(v[k]){const found=locate(v[k]);if(found)return found}}}
+   return null;
+  }
+  let videoUrl=locate(videoObject);
+  if(!videoUrl)throw new Error("The model finished but did not return a playable video file.");
+  if(!/^https?:\/\//i.test(videoUrl))videoUrl="https://lightricks-ltx-2-3.hf.space/gradio_api/file="+videoUrl;
+  let finalUrl=videoUrl;
+  if(voiceBlob){$("#renderStatus").textContent="Adding your uploaded voice track…";const mixedBlob=await muxVideoWithAudio(videoUrl,voiceBlob);finalUrl=URL.createObjectURL(mixedBlob);}
+  let video=$("#aiResultVideo");if(!video){video=document.createElement("video");video.id="aiResultVideo";video.controls=true;video.playsInline=true;video.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05070b;z-index:2";$("#previewFrame").appendChild(video)}
+  video.src=finalUrl;video.classList.remove("hidden");$("#previewPlaceholder").classList.add("hidden");
+  const link=$("#downloadLink");link.href=finalUrl;link.download=voiceBlob?"ap-ai-video-with-audio.webm":"ap-ai-video.mp4";link.classList.remove("hidden");
+  $("#renderStatus").textContent="LTX-2.3 · video and generated audio ready";$("#renderPercent").textContent="Ready";$("#progressBar").style.width="100%";
+  projects.unshift({id:Date.now(),title:prompt.slice(0,60),prompt,seconds:durationSeconds,ratio:$("#ratio").value,language:voiceBlob?"AI video + uploaded voice":"AI video · generated synchronized audio",style:"LTX-2.3",date:new Date().toISOString()});projects=projects.slice(0,50);save();toast("Your "+durationSeconds+" second AI video is ready. Tap Download.");
+ }catch(error){
+  $("#renderStatus").textContent="AI generation failed";$("#renderPercent").textContent="Retry";toast(error?.message||"Free AI video generation failed. Try again later.");
+ }finally{button.disabled=false;button.innerHTML=generationMode==="ai"?"Generate LTX-2.3 video <span>↗</span>":"Create local video <span>↗</span>"}
 }
 
 async function muxVideoWithAudio(sourceUrl,audioBlob){
