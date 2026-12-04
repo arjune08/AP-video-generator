@@ -85,8 +85,13 @@ async function generateAiVideo(prompt){
    if(!/^https?:\/\//i.test(videoUrl))videoUrl="https://multimodalart-minimax-h3.hf.space/gradio_api/file="+videoUrl;
    await publishAiVideo(videoUrl,prompt,durationSeconds,"MiniMax H3");
   }catch(backupError){
-   $("#renderStatus").textContent="Both AI video engines are unavailable";$("#renderPercent").textContent="Retry";
-   toast("LTX-2.3 failed: "+primaryMessage+" · MiniMax H3 failed: "+(backupError?.message||"unknown error")+". No photo-motion fallback was created.");
+   const backupMessage=backupError?.message||String(backupError)||"Unknown MiniMax H3 error";
+   const details="LTX-2.3: "+primaryMessage+" | MiniMax H3: "+backupMessage;
+   $("#renderStatus").textContent="Both AI engines failed — tap Retry. Details: "+details;
+   $("#renderPercent").textContent="Retry";
+   $("#progressBar").style.width="100%";
+   toast(details);
+   console.error("[AP Video Generator] AI provider failures", {ltx:primaryMessage,minimax:backupMessage,backupError});
   }
  }finally{button.disabled=false;button.innerHTML=generationMode==="ai"?"Generate AI video <span>↗</span>":"Create local video <span>↗</span>"}
 }
