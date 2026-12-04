@@ -34,25 +34,21 @@ async function publishAiVideo(videoUrl,prompt,durationSeconds,modelName){
 }
 async function runHfProvider(space,endpoint,args,label){
  const {Client}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
- const client=await Client.connect(space);
+ const client=await Client.connect(space,{events:["status","data"]});
  const job=client.submit(endpoint,args);
  let result=null,lastStatus="";
  for await(const message of job){
   if(message.type==="status"){
+   const stage=message.stage||"";
    const position=Number.isFinite(message.position)?" · queue position "+message.position:"";
-   lastStatus=label+" running"+position;
+   lastStatus=label+" "+stage+(position?position:"")+(message.message?": "+message.message:"");
    $("#renderStatus").textContent=lastStatus+"…";
-   $("#renderPercent").textContent="Working";
+   $("#renderPercent").textContent=stage==="error"?"Failed":"Working";
+   if(stage==="error")throw new Error(lastStatus);
   }
-  if(message.type==="data"){result=message.data;break}
+  if(message.type==="data"&&message.data!=null)result=message.data;
  }
- if(!result){
-  try{result=await job.result()}catch(error){
-   const reason=error?.message||String(error)||"No result returned";
-   throw new Error(label+" failed: "+reason+(lastStatus?" ("+lastStatus+")":""));
-  }
- }
- if(!result)throw new Error(label+" queue ended without returning a result.");
+ if(!result)throw new Error(label+" queue ended without returning a video. "+(lastStatus||"The Space sent no result event."));
  return result;
 }
 function resolveHfVideo(value,space){
