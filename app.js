@@ -68,8 +68,6 @@ async function generateAiVideo(prompt){
  button.disabled=true;button.textContent="Connecting to Hugging Face…";$("#renderProgress").classList.remove("hidden");$("#downloadLink").classList.add("hidden");$("#renderStatus").textContent="Connecting to Hugging Face AI providers…";$("#renderPercent").textContent="Starting";$("#progressBar").style.width="3%";
  const file=$("#imageInput").files?.[0],failures=[];
  if(!file){button.disabled=false;button.innerHTML="Generate AI video <span>↗</span>";throw new Error("Please reselect your image and try again.");}
- const {handle_file}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
- const imageFile=handle_file(file);
  const seed=Math.floor(Math.random()*2147483647),ratio=photo.width/photo.height;
  const canvas=ratio>1.55?"960x544 · 16:9 fast":ratio>1.12?"768x576 · 4:3 fast":ratio<0.62?"544x960 · 9:16 fast":ratio<0.86?"576x768 · 3:4 fast":"544x544 · 1:1 fast";
  const styledPrompt=prompt+"\nVisual direction: "+$("#style").value+". Preserve the main subject and create smooth, physically plausible cinematic motion. Audio: generate synchronized stereo sound throughout the scene, including natural ambience, sound effects, and dialogue if requested. Do not return silent video.";
@@ -88,11 +86,13 @@ async function generateAiVideo(prompt){
    return resolveHfVideo(out,"ShaundeOoO/ltx-2.3-fast");
   }},
   {name:"MiniMax H3 · Space A",run:async()=>{
-   const out=await runHfProvider("multimodalart/minimax-h3","/generate",[styledPrompt,imageFile,null,canvas,Math.max(2,durationSeconds),10,seed,false],"MiniMax H3 · Space A");
+   const {handle_file}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
+   const out=await runHfProvider("multimodalart/minimax-h3","/generate",[styledPrompt,handle_file(file),null,canvas,Math.max(2,durationSeconds),10,seed,false],"MiniMax H3 · Space A");
    return resolveHfVideo(Array.isArray(out)?out[0]:out,"multimodalart/minimax-h3");
   }},
   {name:"MiniMax H3 · Space B",run:async()=>{
-   const out=await runHfProvider("ks2047/minimax-h3","/generate",[styledPrompt,imageFile,null,canvas,Math.max(2,durationSeconds),10,seed],"MiniMax H3 · Space B");
+   const {handle_file}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
+   const out=await runHfProvider("ks2047/minimax-h3","/generate",[styledPrompt,handle_file(file),null,canvas,Math.max(2,durationSeconds),10,seed],"MiniMax H3 · Space B");
    return resolveHfVideo(Array.isArray(out)?out[0]:out,"ks2047/minimax-h3");
   }}
  ];
