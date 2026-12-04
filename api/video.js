@@ -7,8 +7,11 @@ export default async function handler(req, res) {
   try {
     const raw = String(req.query?.url || "");
     const target = new URL(raw);
-    if (target.protocol !== "https:" ||
-        target.hostname !== "cbensimon-wan2-2-fp8da-aoti-preview2.hf.space" ||
+    const allowedHosts = [
+      "cbensimon-wan2-2-fp8da-aoti-preview2.hf.space",
+      "zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space",
+    ];
+    if (target.protocol !== "https:" || !allowedHosts.includes(target.hostname) ||
         !target.pathname.startsWith("/gradio_api/file=")) {
       res.statusCode = 400;
       return res.end("Invalid video source");
@@ -28,9 +31,7 @@ export default async function handler(req, res) {
     while (true) {
       const part = await reader.read();
       if (part.done) break;
-      if (!res.write(Buffer.from(part.value))) {
-        await new Promise(resolve => res.once("drain", resolve));
-      }
+      if (!res.write(Buffer.from(part.value))) await new Promise(resolve => res.once("drain", resolve));
     }
     res.end();
   } catch (error) {
