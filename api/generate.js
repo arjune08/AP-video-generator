@@ -60,7 +60,7 @@ function findVideo(value, base) {
   if (typeof value === "string") {
     if (/^https?:\/\//i.test(value)) return value;
     if (/\.(mp4|webm)(\?|$)/i.test(value) || value.startsWith("/")) {
-      return base + "/gradio_api/file=" + value.replace(/^\//, "");
+      return base + "/gradio_api/file=" + value;
     }
     return null;
   }
