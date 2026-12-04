@@ -7,16 +7,13 @@ export default async function handler(req, res) {
   try {
     const raw = String(req.query?.url || "");
     const target = new URL(raw);
-    const allowedHosts = [
-      "cbensimon-wan2-2-fp8da-aoti-preview2.hf.space",
-      "zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space",
-    ];
+    const allowedHosts = ["lightricks-ltx-2-3.hf.space"];
     if (target.protocol !== "https:" || !allowedHosts.includes(target.hostname) ||
         !target.pathname.startsWith("/gradio_api/file=")) {
       res.statusCode = 400;
       return res.end("Invalid video source");
     }
-    const upstream = await fetch(target.toString(), { redirect: "error" });
+    const upstream = await fetch(target.toString(), { redirect: "follow" });
     if (!upstream.ok || !upstream.body) {
       res.statusCode = upstream.status || 502;
       return res.end("Could not retrieve generated video");
