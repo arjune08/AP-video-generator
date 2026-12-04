@@ -44,12 +44,12 @@ export default async function handler(req, res) {
   if (req.method !== "POST") return sendError(res, 405, "Use POST to generate a video.");
   try {
     const raw = await readBody(req);
-    if (raw.length > 9 * 1024 * 1024) return sendError(res, 413, "Image must be 8 MB or smaller.");
+    if (raw.length > 4.4 * 1024 * 1024) return sendError(res, 413, "Image must be 4 MB or smaller.");
     const parts = parseMultipart(raw, req.headers["content-type"]);
     const image = parts.find(p => p.name === "image");
     const paramsPart = parts.find(p => p.name === "params");
     if (!image || !image.data.length) return sendError(res, 400, "Upload an image first.");
-    if (image.data.length > 8 * 1024 * 1024) return sendError(res, 413, "Image must be 8 MB or smaller.");
+    if (image.data.length > 4 * 1024 * 1024) return sendError(res, 413, "Image must be 4 MB or smaller.");
     if (!["image/png", "image/jpeg", "image/webp"].includes(image.type)) return sendError(res, 400, "Use a JPG, PNG or WEBP image.");
     let params = {};
     try { params = JSON.parse(paramsPart?.data.toString("utf8") || "{}"); } catch {}
