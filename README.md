@@ -4,9 +4,14 @@ A browser-based video studio hosted on Vercel. This repository is configured for
 
 ## Video generation
 
-- **LTX-2.3:** Primary image-to-video model using the public Lightricks Hugging Face Space. The model can generate synchronized video and audio.
-- **Local photo motion:** Browser-based zoom/pan video export.
-- **Optional voice track:** Upload an audio file or record a voice track and combine it with the generated video in the browser.
+AI mode tries these public Hugging Face Spaces sequentially and moves to the next provider if a queue fails or times out:
+
+1. LTX-2.3 official Space — image-to-video with synchronized audio.
+2. LTX-2.3 Turbo community Space — image-to-video with audio enabled.
+3. MiniMax H3 community Space A — native synchronized soundtrack.
+4. MiniMax H3 community Space B — an independent public queue for the same model.
+
+The app uses the Gradio JavaScript client in the browser, so long generation jobs do not wait inside a Vercel serverless request. Generated videos are shown in the preview and can be downloaded. An optional user-recorded or uploaded voice track can be combined with the result.
 
 ## No Wan and no paid generation
 
