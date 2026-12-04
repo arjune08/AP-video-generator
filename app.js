@@ -59,10 +59,8 @@ async function generateAiVideo(prompt){
   $("#renderStatus").textContent="LTX-2.3 · video and generated audio ready";$("#renderPercent").textContent="Ready";$("#progressBar").style.width="100%";
   projects.unshift({id:Date.now(),title:prompt.slice(0,60),prompt,seconds:durationSeconds,ratio:$("#ratio").value,language:voiceBlob?"AI video + uploaded voice":"AI video · generated synchronized audio",style:"LTX-2.3",date:new Date().toISOString()});projects=projects.slice(0,50);save();toast("Your "+durationSeconds+" second AI video is ready. Tap Download.");
  }catch(error){
-  const reason=error?.message||"The free AI queue is unavailable.";
-  $("#renderStatus").textContent="Free AI queue unavailable — switching to local video";$("#renderPercent").textContent="Fallback";
-  toast("AI generation is unavailable right now. Creating a 10-second photo-motion video with ambient audio instead.");
-  try{await renderVideo(prompt,true)}catch(fallbackError){$("#renderStatus").textContent="Video creation failed";toast(fallbackError?.message||reason)}
+  $("#renderStatus").textContent="AI generation failed";$("#renderPercent").textContent="Retry";
+  toast(error?.message||"Free AI video generation failed. Please retry when the free GPU queue is available.");
  }finally{button.disabled=false;button.innerHTML=generationMode==="ai"?"Generate LTX-2.3 video <span>↗</span>":"Create local video <span>↗</span>"}
 }
 
