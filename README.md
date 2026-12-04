@@ -4,14 +4,18 @@ A browser-based video studio hosted on Vercel. This repository is configured for
 
 ## Video generation
 
-AI mode tries these public Hugging Face Spaces sequentially and moves to the next provider if a queue fails or times out:
+AI mode tries six free public Hugging Face routes sequentially and moves to the next route if a queue or endpoint fails or times out:
 
 1. LTX-2.3 official Space — image-to-video with synchronized audio.
-2. LTX-2.3 Turbo community Space — image-to-video with audio enabled.
-3. MiniMax H3 community Space A — native synchronized soundtrack.
-4. MiniMax H3 community Space B — an independent public queue for the same model.
+2. LTX-2.5 official Space — distilled image-to-video with synchronized audio (this Space currently exposes up to 5 seconds per request).
+3. MiniMax H3 main Space — native synchronized soundtrack.
+4. MiniMax H3 independent Space — a separate queue for the same base model.
+5. MiniMax H3 reference Space — image-conditioned video and soundtrack.
+6. MiniMax H3 Turbo Space — turbo variant with synchronized soundtrack.
 
-The app uses the Gradio JavaScript client in the browser, so long generation jobs do not wait inside a Vercel serverless request. Generated videos are shown in the preview and can be downloaded. An optional user-recorded or uploaded voice track can be combined with the result.
+These are six Space routes across three model families, not six distinct base models. Hugging Face ZeroGPU queues can be busy, paused, gated, or unavailable; the app records provider failures and continues to the next route. The app uses the Gradio JavaScript client in the browser, so long generation jobs do not wait inside a Vercel serverless request. Generated videos are shown in the preview and can be downloaded. An optional user-recorded or uploaded voice track can be combined with the result.
+
+No WAN model or paid generation API is configured.
 
 ## No Wan and no paid generation
 
