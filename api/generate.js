@@ -1,8 +1,29 @@
-// Vercel serverless proxy for the public Wan 2.2 Hugging Face Space.
-// No API key is required. The upstream GPU is shared and may queue or sleep.
+// Free-only image-to-video router. Tries public Hugging Face Spaces in order.
+// No paid APIs, API keys, or billing fallbacks are used.
 export const config = { api: { bodyParser: false }, maxDuration: 300 };
-const HF = "https://cbensimon-wan2-2-fp8da-aoti-preview2.hf.space";
+
+const PROVIDERS = [
+  {
+    name: "Wan 2.2 · primary free GPU",
+    base: "https://cbensimon-wan2-2-fp8da-aoti-preview2.hf.space",
+    endpoint: "generate_video",
+    build: ({ inputImage, prompt, durationSeconds, seed }) => [
+      inputImage, null, prompt, 6, NEGATIVE, durationSeconds, 1, 1,
+      seed, true, 6, "UniPCMultistep", 3.0, 16, false, true,
+    ],
+  },
+  {
+    name: "Wan 2.2 · backup public GPU",
+    base: "https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space",
+    endpoint: "generate_video",
+    build: ({ inputImage, prompt, durationSeconds, seed }) => [
+      inputImage, prompt, 6, NEGATIVE, durationSeconds, 1, 1, seed, true,
+    ],
+  },
+];
+
 const NEGATIVE = "low quality, blurry, distorted face, malformed hands, extra fingers, frozen motion, subtitles, watermark";
+
 async function readBody(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -34,6 +55,65 @@ function parseMultipart(buffer, contentType) {
   }
   return parts;
 }
+function findVideo(value, base) {
+  if (!value) return null;
+  if (typeof value === "string") {
+    if (/^https?:\/\//i.test(value)) return value;
+    if (/\.(mp4|webm)(\?|$)/i.test(value) || value.startsWith("/")) {
+      return base + "/gradio_api/file=" + value.replace(/^\//, "");
+    }
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) { const found = findVideo(item, base); if (found) return found; }
+    return null;
+  }
+  if (typeof value === "object") {
+    for (const key of ["url", "path", "video", "value", "data"]) {
+      if (value[key]) { const found = findVideo(value[key], base); if (found) return found; }
+    }
+  }
+  return null;
+}
+async function generateWith(provider, image, prompt, durationSeconds, filename, mimeType) {
+  const upload = new FormData();
+  upload.append("files", new Blob([image], { type: mimeType }), filename);
+  const uploaded = await fetch(provider.base + "/gradio_api/upload", { method: "POST", body: upload });
+  if (!uploaded.ok) throw new Error("Image upload failed (" + uploaded.status + ").");
+  const paths = await uploaded.json();
+  if (!Array.isArray(paths) || !paths[0]) throw new Error("Provider returned no uploaded image path.");
+  const inputImage = {
+    path: paths[0],
+    url: provider.base + "/gradio_api/file=" + paths[0],
+    orig_name: filename,
+    size: image.length,
+    mime_type: mimeType,
+    meta: { _type: "gradio.FileData" },
+  };
+  const seed = Math.floor(Math.random() * 2147483647);
+  const submitted = await fetch(provider.base + "/gradio_api/call/" + provider.endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ data: provider.build({ inputImage, prompt, durationSeconds, seed }) }),
+  });
+  if (!submitted.ok) throw new Error("Provider rejected the job (" + submitted.status + ").");
+  const job = await submitted.json();
+  if (!job.event_id) throw new Error("Provider did not return a job ID.");
+  const result = await fetch(provider.base + "/gradio_api/call/" + provider.endpoint + "/" + job.event_id, {
+    headers: { Accept: "text/event-stream" },
+  });
+  if (!result.ok || !result.body) throw new Error("Could not read provider result (" + result.status + ").");
+  const stream = await result.text();
+  const complete = stream.split("\n").find(line => line.startsWith("data:") && stream.includes("event: complete"));
+  const errorLine = stream.split("\n").find(line => line.startsWith("data:") && stream.includes("event: error"));
+  if (errorLine && !complete) throw new Error(errorLine.slice(5).trim().replace(/^["']|["']$/g, ""));
+  if (!complete) throw new Error("Provider finished without a completed video event.");
+  let payload;
+  try { payload = JSON.parse(complete.slice(5).trim()); } catch { throw new Error("Provider returned an unreadable result."); }
+  const videoUrl = findVideo(payload, provider.base);
+  if (!videoUrl) throw new Error("Provider completed but returned no video file.");
+  return videoUrl;
+}
 function sendError(res, status, message) {
   if (res.headersSent) { res.write("event: error\ndata: " + JSON.stringify(message) + "\n\n"); res.end(); return; }
   res.statusCode = status;
@@ -46,42 +126,30 @@ export default async function handler(req, res) {
     const raw = await readBody(req);
     if (raw.length > 4.4 * 1024 * 1024) return sendError(res, 413, "Image must be 4 MB or smaller.");
     const parts = parseMultipart(raw, req.headers["content-type"]);
-    const image = parts.find(p => p.name === "image");
-    const paramsPart = parts.find(p => p.name === "params");
-    if (!image || !image.data.length) return sendError(res, 400, "Upload an image first.");
+    const image = parts.find(part => part.name === "image");
+    const paramsPart = parts.find(part => part.name === "params");
+    if (!image?.data?.length) return sendError(res, 400, "Upload an image first.");
     if (image.data.length > 4 * 1024 * 1024) return sendError(res, 413, "Image must be 4 MB or smaller.");
     if (!["image/png", "image/jpeg", "image/webp"].includes(image.type)) return sendError(res, 400, "Use a JPG, PNG or WEBP image.");
     let params = {};
     try { params = JSON.parse(paramsPart?.data.toString("utf8") || "{}"); } catch {}
-    const prompt = String(params.prompt || "Make this image come alive with natural, cinematic motion.").slice(0, 800);
-    // This Space supports 8–160 frames at 16 fps (max 10 seconds).
-    const durationSeconds = Math.min(10, Math.max(0.5, Number(params.durationSeconds) || 10));
-    const upload = new FormData();
-    upload.append("files", new Blob([image.data], { type: image.type }), image.filename || "photo.jpg");
-    const uploadRes = await fetch(HF + "/gradio_api/upload", { method: "POST", body: upload });
-    if (!uploadRes.ok) throw new Error("The free GPU image upload failed (" + uploadRes.status + "). Try again later.");
-    const paths = await uploadRes.json();
-    if (!Array.isArray(paths) || !paths[0]) throw new Error("The free GPU returned an unexpected upload response.");
-    const inputImage = { path: paths[0], url: HF + "/gradio_api/file=" + paths[0], orig_name: image.filename || "photo.jpg", size: image.data.length, mime_type: image.type, meta: { _type: "gradio.FileData" } };
-    const data = [inputImage, null, prompt, 6, NEGATIVE, durationSeconds, 1, 1, Math.floor(Math.random() * 2147483647), true, 6, "UniPCMultistep", 3.0, 16, false, true];
-    const submit = await fetch(HF + "/gradio_api/call/generate_video", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data }) });
-    if (!submit.ok) throw new Error("The free GPU rejected the request (" + submit.status + "). Try again later.");
-    const job = await submit.json();
-    if (!job.event_id) throw new Error("The free GPU did not return a job ID.");
-    const upstream = await fetch(HF + "/gradio_api/call/generate_video/" + job.event_id, { headers: { Accept: "text/event-stream" } });
-    if (!upstream.ok || !upstream.body) throw new Error("Could not receive the video result (" + upstream.status + ").");
-    res.statusCode = 200;
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("X-Accel-Buffering", "no");
-    const reader = upstream.body.getReader();
-    while (true) {
-      const item = await reader.read();
-      if (item.done) break;
-      if (!res.write(Buffer.from(item.value))) await new Promise(resolve => res.once("drain", resolve));
+    const prompt = String(params.prompt || "Make this image come alive with natural cinematic motion.").slice(0, 800);
+    const durationSeconds = Math.min(10, Math.max(0.5, Number(params.durationSeconds) || 5));
+    const failures = [];
+    for (const provider of PROVIDERS) {
+      try {
+        const videoUrl = await generateWith(provider, image.data, prompt, durationSeconds, image.filename || "photo.jpg", image.type);
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.write("event: complete\ndata: " + JSON.stringify([{ url: videoUrl, provider: provider.name }]) + "\n\n");
+        return res.end();
+      } catch (error) {
+        failures.push(provider.name + ": " + (error instanceof Error ? error.message : "unavailable"));
+      }
     }
-    res.end();
+    return sendError(res, 502, "All free video providers are currently unavailable. " + failures.join(" | ") + " Try again later or use Local photo motion. No paid provider was contacted.");
   } catch (error) {
-    sendError(res, 502, error instanceof Error ? error.message : "Video generation failed. Please try again.");
+    return sendError(res, 502, error instanceof Error ? error.message : "Free video generation failed.");
   }
 }
