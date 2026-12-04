@@ -3,15 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "seedance:example": "tsx scripts/seedance-example.ts"
-  },
-  "dependencies": {
-    "@higgsfield/client": "latest",
-    "dotenv": "^16.4.7"
-  },
-  "devDependencies": {
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
-  }
+  "scripts": {},
+  "dependencies": {},
+  "devDependencies": {}
 }
