@@ -4,18 +4,17 @@ A browser-based video studio hosted on Vercel. This repository is configured for
 
 ## Video generation
 
-- **Free Wan 2.2 primary:** Image-to-video through a public Hugging Face Space.
-- **Free Wan 2.2 backup:** If the primary provider fails, the server tries a second public Hugging Face Space.
+- **LTX-2.3:** Primary image-to-video model using the public Lightricks Hugging Face Space. The model can generate synchronized video and audio.
 - **Local photo motion:** Browser-based zoom/pan video export.
-- **Audio:** Upload an audio file or record a voice track; the browser can combine it with the generated video. Device speech preview depends on voices installed on the phone.
+- **Optional voice track:** Upload an audio file or record a voice track and combine it with the generated video in the browser.
 
-## No paid generation
+## No Wan and no paid generation
 
-Paid Seedance/Higgsfield generation is disabled. The server endpoint returns HTTP 410 and never calls a paid provider. No API keys or billing credentials are required. Do not add paid provider keys or re-enable paid routes.
+Wan models are not used by this application. Paid Seedance/Higgsfield generation is disabled. The legacy endpoint returns HTTP 410 and never calls a paid provider. No API keys or billing credentials are required.
 
 ## Free-provider limitations
 
-Public GPU Spaces are shared services. They can be busy, paused, changed, rate-limited, or unavailable. Automatic fallback only works when the backup Space and its public Gradio API are online and compatible. This does not guarantee unlimited or always-available generation.
+The public LTX-2.3 Space uses shared GPU capacity. It can be busy, paused, changed, rate-limited, or unavailable. Free access is not an unlimited or guaranteed service. The application does not silently switch to a paid provider.
 
 ## Deployment
 
@@ -25,4 +24,4 @@ Public GPU Spaces are shared services. They can be busy, paused, changed, rate-l
 
 ## Privacy
 
-Image uploads are sent to the selected public Hugging Face Space for generation. Only upload images and audio you have permission to use. Project history is stored in the browser.
+Images are sent to the public Lightricks Hugging Face Space for generation. Only upload images and audio you have permission to use. Project history is stored in the browser.
