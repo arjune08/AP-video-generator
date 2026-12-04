@@ -8,6 +8,10 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: "Use POST to generate a video." });
   }
 
+  if (process.env.SEEDANCE_ENABLED !== "true") {
+    return res.status(503).json({ error: "Seedance generation is disabled until the site owner enables it after configuring access controls." });
+  }
+
   if (!process.env.HF_CREDENTIALS) {
     return res.status(503).json({ error: "Seedance is not configured yet. Add HF_CREDENTIALS to the server environment." });
   }
