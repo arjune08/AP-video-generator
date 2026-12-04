@@ -32,71 +32,83 @@ async function publishAiVideo(videoUrl,prompt,durationSeconds,modelName){
  $("#renderStatus").textContent=modelName+" · video and synchronized audio ready";$("#renderPercent").textContent="Ready";$("#progressBar").style.width="100%";
  projects.unshift({id:Date.now(),title:prompt.slice(0,60),prompt,seconds:durationSeconds,ratio:$("#ratio").value,language:voiceBlob?"AI video + uploaded voice":"AI video · generated synchronized audio",style:modelName,date:new Date().toISOString()});projects=projects.slice(0,50);save();toast(modelName+" generated your "+durationSeconds+" second video with audio.");
 }
+async function runHfProvider(space,endpoint,args,label){
+ const {Client}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
+ const client=await Client.connect(space),job=client.submit(endpoint,args);
+ let result=null;
+ for await(const message of job){
+  if(message.type==="status"){
+   const position=Number.isFinite(message.position)?" · queue position "+message.position:"";
+   $("#renderStatus").textContent=label+" running"+position+"…";
+   $("#renderPercent").textContent="Working";
+  }
+  if(message.type==="data"){result=message.data;break}
+ }
+ if(!result)throw new Error(label+" queue ended without returning a result.");
+ return result;
+}
+function resolveHfVideo(value,space){
+ let url=findGeneratedVideo(value);
+ if(!url)throw new Error("The Space returned no video file.");
+ if(/^data:video\//i.test(url)||/^https?:\/\//i.test(url)||/^blob:/i.test(url))return url;
+ return "https://"+space.replace("/","-").toLowerCase()+".hf.space/gradio_api/file="+url;
+}
+async function publishAiVideo(videoUrl,prompt,durationSeconds,modelName){
+ let finalUrl=videoUrl;
+ if(/^data:video\//i.test(finalUrl)){const blob=await (await fetch(finalUrl)).blob();finalUrl=URL.createObjectURL(blob);}
+ if(voiceBlob){$("#renderStatus").textContent="Adding your uploaded voice track…";const mixedBlob=await muxVideoWithAudio(finalUrl,voiceBlob);finalUrl=URL.createObjectURL(mixedBlob);}
+ let video=$("#aiResultVideo");if(!video){video=document.createElement("video");video.id="aiResultVideo";video.controls=true;video.playsInline=true;video.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05070b;z-index:2";$("#previewFrame").appendChild(video)}
+ video.src=finalUrl;video.classList.remove("hidden");$("#previewPlaceholder").classList.add("hidden");
+ const link=$("#downloadLink");link.href=finalUrl;link.download="ap-ai-video-with-audio.mp4";link.classList.remove("hidden");
+ $("#renderStatus").textContent=modelName+" · video + synchronized audio ready";$("#renderPercent").textContent="Ready";$("#progressBar").style.width="100%";
+ projects.unshift({id:Date.now(),title:prompt.slice(0,60),prompt,seconds:durationSeconds,ratio:$("#ratio").value,language:voiceBlob?"AI video + uploaded voice":"AI video · generated synchronized audio",style:modelName,date:new Date().toISOString()});projects=projects.slice(0,50);save();toast(modelName+" generated your "+durationSeconds+" second video with audio.");
+}
 async function generateAiVideo(prompt){
  const button=$("#generateBtn"),durationSeconds=Math.min(10,Math.max(1,Number($("#duration").value)||10));
- button.disabled=true;button.textContent="Connecting to free AI…";$("#renderProgress").classList.remove("hidden");$("#downloadLink").classList.add("hidden");$("#renderStatus").textContent="Connecting to free AI video engines…";$("#renderPercent").textContent="Waiting";$("#progressBar").style.width="5%";
- const file=$("#imageInput").files?.[0];
- try{
-  if(!file)throw new Error("Please reselect your image and try again.");
-  const {Client,handle_file}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
-  const styledPrompt=prompt+"\nVisual direction: "+$("#style").value+". Preserve the main subject and create smooth, physically plausible cinematic motion. Generate synchronized audio throughout the full clip, including natural ambience, sound effects, and requested dialogue. Do not return a silent video.";
-  const ratio=photo.width/photo.height,width=ratio>1.2?768:ratio<0.85?512:768,height=ratio>1.2?512:768;
-  $("#renderStatus").textContent="Primary engine: LTX-2.3 · connecting…";
-  const ltx=await Client.connect("Lightricks/LTX-2-3");
-  $("#renderStatus").textContent="LTX-2.3 · waiting for free GPU…";
-  const seed=Math.floor(Math.random()*2147483647);
-  const job=ltx.submit("/generate_video",[handle_file(file),styledPrompt,durationSeconds,false,seed,true,height,width]);
-  let output=null;
-  for await(const message of job){
-   if(message.type==="status"){
-    $("#renderStatus").textContent=Number.isFinite(message.position)?"LTX-2.3 queue · position "+message.position:"LTX-2.3 generating video + audio…";
-    $("#renderPercent").textContent="Working";$("#progressBar").style.width="30%";
-   }
-   if(message.type==="data"){output=message.data;break}
-  }
-  if(!output)throw new Error("LTX-2.3 queue ended without a video.");
-  let videoUrl=findGeneratedVideo(Array.isArray(output)?output[0]:output);
-  if(!videoUrl)throw new Error("LTX-2.3 returned no playable video.");
-  if(!/^https?:\/\//i.test(videoUrl))videoUrl="https://lightricks-ltx-2-3.hf.space/gradio_api/file="+videoUrl;
-  await publishAiVideo(videoUrl,prompt,durationSeconds,"LTX-2.3");
- }catch(primaryError){
-  const primaryMessage=primaryError?.message||"LTX-2.3 is unavailable.";
-  try{
-   if(!file)throw primaryError;
-   $("#renderStatus").textContent="LTX-2.3 unavailable · switching to MiniMax H3 AI…";$("#renderPercent").textContent="Backup AI";$("#progressBar").style.width="40%";
+ button.disabled=true;button.textContent="Connecting to Hugging Face…";$("#renderProgress").classList.remove("hidden");$("#downloadLink").classList.add("hidden");$("#renderStatus").textContent="Connecting to Hugging Face AI providers…";$("#renderPercent").textContent="Starting";$("#progressBar").style.width="3%";
+ const file=$("#imageInput").files?.[0],failures=[];
+ if(!file){button.disabled=false;button.innerHTML="Generate AI video <span>↗</span>";throw new Error("Please reselect your image and try again.");}
+ const seed=Math.floor(Math.random()*2147483647),ratio=photo.width/photo.height;
+ const canvas=ratio>1.55?"960x544 · 16:9 fast":ratio>1.12?"768x576 · 4:3 fast":ratio<0.62?"544x960 · 9:16 fast":ratio<0.86?"576x768 · 3:4 fast":"544x544 · 1:1 fast";
+ const styledPrompt=prompt+"\nVisual direction: "+$("#style").value+". Preserve the main subject and create smooth, physically plausible cinematic motion. Audio: generate synchronized stereo sound throughout the scene, including natural ambience, sound effects, and dialogue if requested. Do not return silent video.";
+ const providers=[
+  {name:"LTX-2.3 Official",run:async()=>{
    const {Client,handle_file}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
-   const h3=await Client.connect("multimodalart/minimax-h3");
-   const ratio=photo.width/photo.height;
-   const canvas=ratio>1.55?"960x544 · 16:9 fast":ratio>1.12?"768x576 · 4:3 fast":ratio<0.62?"544x960 · 9:16 fast":ratio<0.86?"576x768 · 3:4 fast":"544x544 · 1:1 fast";
-   const h3Prompt=prompt+"\nAudio: generate synchronized stereo audio for the entire scene, including natural ambience, sound effects, and any dialogue requested in the prompt.";
-   $("#renderStatus").textContent="MiniMax H3 · submitting image-to-video + audio…";
-   const job=h3.submit("/generate",[h3Prompt,handle_file(file),null,canvas,Math.max(2,durationSeconds),10,Math.floor(Math.random()*2147483647),false]);
-   let output=null;
-   for await(const message of job){
-    if(message.type==="status"){
-     $("#renderStatus").textContent=Number.isFinite(message.position)?"MiniMax H3 free queue · position "+message.position:"MiniMax H3 generating video + synchronized audio…";
-     $("#renderPercent").textContent="Backup AI";$("#progressBar").style.width="65%";
-    }
-    if(message.type==="data"){output=message.data;break}
-   }
-   if(!output)throw new Error("MiniMax H3 queue ended without a video.");
-   let videoUrl=findGeneratedVideo(Array.isArray(output)?output[0]:output);
-   if(!videoUrl)throw new Error("MiniMax H3 returned no playable video.");
-   if(!/^https?:\/\//i.test(videoUrl))videoUrl="https://multimodalart-minimax-h3.hf.space/gradio_api/file="+videoUrl;
-   await publishAiVideo(videoUrl,prompt,durationSeconds,"MiniMax H3");
-  }catch(backupError){
-   const backupMessage=backupError?.message||String(backupError)||"Unknown MiniMax H3 error";
-   const details="LTX-2.3: "+primaryMessage+" | MiniMax H3: "+backupMessage;
-   $("#renderStatus").textContent="Both AI engines failed — tap Retry. Details: "+details;
-   $("#renderPercent").textContent="Retry";
-   $("#progressBar").style.width="100%";
-   toast(details);
-   console.error("[AP Video Generator] AI provider failures", {ltx:primaryMessage,minimax:backupMessage,backupError});
+   const client=await Client.connect("Lightricks/LTX-2-3");
+   const job=client.submit("/generate_video",[handle_file(file),styledPrompt,durationSeconds,false,seed,true,ratio>1.2?512:768,ratio>1.2?768:512]);
+   let out=null;for await(const m of job){if(m.type==="status"){$("#renderStatus").textContent="LTX-2.3 Official · "+(Number.isFinite(m.position)?"queue position "+m.position:"generating video + audio");$("#renderPercent").textContent="Engine 1/4"}if(m.type==="data"){out=m.data;break}}
+   if(!out)throw new Error("LTX-2.3 queue ended without a video.");
+   return resolveHfVideo(Array.isArray(out)?out[0]:out,"Lightricks/LTX-2-3");
+  }},
+  {name:"LTX-2.3 Turbo",run:async()=>{
+   if(!photoUrl)throw new Error("Image data is not ready.");
+   const out=await runHfProvider("ShaundeOoO/ltx-2.3-fast","/generate",[photoUrl,styledPrompt,"","720p",Math.max(5,Math.min(10,durationSeconds)),-1,"video/h264-mp4",true,true],"LTX-2.3 Turbo");
+   return resolveHfVideo(out,"ShaundeOoO/ltx-2.3-fast");
+  }},
+  {name:"MiniMax H3 · Space A",run:async()=>{
+   const out=await runHfProvider("multimodalart/minimax-h3","/generate",[styledPrompt,photoUrl,null,canvas,Math.max(2,durationSeconds),10,seed,false],"MiniMax H3 · Space A");
+   return resolveHfVideo(Array.isArray(out)?out[0]:out,"multimodalart/minimax-h3");
+  }},
+  {name:"MiniMax H3 · Space B",run:async()=>{
+   const out=await runHfProvider("ks2047/minimax-h3","/generate",[styledPrompt,photoUrl,null,canvas,Math.max(2,durationSeconds),10,seed],"MiniMax H3 · Space B");
+   return resolveHfVideo(Array.isArray(out)?out[0]:out,"ks2047/minimax-h3");
+  }}
+ ];
+ try{
+  for(let i=0;i<providers.length;i++){
+   const provider=providers[i];
+   $("#renderStatus").textContent="Trying "+provider.name+" ("+(i+1)+"/"+providers.length+")…";
+   $("#renderPercent").textContent="Engine "+(i+1)+"/"+providers.length;
+   $("#progressBar").style.width=(5+i*22)+"%";
+   try{const videoUrl=await provider.run();await publishAiVideo(videoUrl,prompt,durationSeconds,provider.name);return}
+   catch(error){const message=error?.message||String(error)||"Unknown provider error";failures.push(provider.name+": "+message);console.warn("[AP Studio] Provider failed:",provider.name,message)}
   }
- }finally{button.disabled=false;button.innerHTML=generationMode==="ai"?"Generate AI video <span>↗</span>":"Create local video <span>↗</span>"}
+  $("#renderStatus").textContent="All free Hugging Face providers are unavailable";$("#renderPercent").textContent="Retry";$("#progressBar").style.width="100%";
+  const details=failures.join(" | ");toast("All free AI engines failed. "+details.slice(0,420));console.error("[AP Studio] All provider attempts failed",failures);
+ }finally{button.disabled=false;button.innerHTML="Generate AI video <span>↗</span>"}
 }
 async function muxVideoWithAudio(sourceUrl,audioBlob){
- const response=await fetch("/api/video?url="+encodeURIComponent(sourceUrl));
+ const response=await fetch(sourceUrl.startsWith("blob:")||sourceUrl.startsWith("data:")?sourceUrl:"/api/video?url="+encodeURIComponent(sourceUrl));
  if(!response.ok)throw new Error("Could not prepare the AI video for audio mixing ("+response.status+"). Please retry.");
  const videoBlob=await response.blob(),videoUrl=URL.createObjectURL(videoBlob),audioUrl=URL.createObjectURL(audioBlob);
  const video=document.createElement("video");video.src=videoUrl;video.muted=true;video.playsInline=true;video.preload="auto";
