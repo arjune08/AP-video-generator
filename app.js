@@ -63,6 +63,11 @@ async function publishAiVideo(videoUrl,prompt,durationSeconds,modelName){
  $("#renderStatus").textContent=modelName+" · video + synchronized audio ready";$("#renderPercent").textContent="Ready";$("#progressBar").style.width="100%";
  projects.unshift({id:Date.now(),title:prompt.slice(0,60),prompt,seconds:durationSeconds,ratio:$("#ratio").value,language:voiceBlob?"AI video + uploaded voice":"AI video · generated synchronized audio",style:modelName,date:new Date().toISOString()});projects=projects.slice(0,50);save();toast(modelName+" generated your "+durationSeconds+" second video with audio.");
 }
+async function runProviderWithTimeout(provider,timeoutMs){
+ let timer;
+ try{return await Promise.race([provider.run(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Free Hugging Face GPU queue timed out after '+Math.round(timeoutMs/60000)+' minutes.')),timeoutMs)})])}
+ finally{if(timer)clearTimeout(timer)}
+}
 async function generateAiVideo(prompt){
  const button=$("#generateBtn"),durationSeconds=Math.min(10,Math.max(1,Number($("#duration").value)||10));
  button.disabled=true;button.textContent="Connecting to Hugging Face…";$("#renderProgress").classList.remove("hidden");$("#downloadLink").classList.add("hidden");$("#renderStatus").textContent="Connecting to Hugging Face AI providers…";$("#renderPercent").textContent="Starting";$("#progressBar").style.width="3%";
@@ -102,11 +107,13 @@ async function generateAiVideo(prompt){
    $("#renderStatus").textContent="Trying "+provider.name+" ("+(i+1)+"/"+providers.length+")…";
    $("#renderPercent").textContent="Engine "+(i+1)+"/"+providers.length;
    $("#progressBar").style.width=(5+i*22)+"%";
-   try{const videoUrl=await provider.run();await publishAiVideo(videoUrl,prompt,durationSeconds,provider.name);return}
+   try{const timeoutMs=provider.name.startsWith("MiniMax")?8*60*1000:4*60*1000;const videoUrl=await runProviderWithTimeout(provider,timeoutMs);await publishAiVideo(videoUrl,prompt,durationSeconds,provider.name);return}
    catch(error){const message=error?.message||String(error)||"Unknown provider error";failures.push(provider.name+": "+message);console.warn("[AP Studio] Provider failed:",provider.name,message)}
   }
-  $("#renderStatus").textContent="All free Hugging Face providers are unavailable";$("#renderPercent").textContent="Retry";$("#progressBar").style.width="100%";
-  const details=failures.join(" | ");toast("All free AI engines failed. "+details.slice(0,420));console.error("[AP Studio] All provider attempts failed",failures);
+  const details=failures.join(" | ");
+  $("#renderStatus").textContent="All free Hugging Face providers failed: "+details.slice(0,260);
+  $("#renderPercent").textContent="Retry";$("#progressBar").style.width="100%";
+  toast("All free AI engines failed. "+details.slice(0,420));console.error("[AP Studio] All provider attempts failed",failures);
  }finally{button.disabled=false;button.innerHTML="Generate AI video <span>↗</span>"}
 }
 async function muxVideoWithAudio(sourceUrl,audioBlob){
