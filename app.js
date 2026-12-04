@@ -34,7 +34,7 @@ async function publishAiVideo(videoUrl,prompt,durationSeconds,modelName){
 }
 async function runHfProvider(space,endpoint,args,label){
  const {Client}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
- const client=await Client.connect(space,{hf_token:undefined});
+ const client=await Client.connect(space);
  const job=client.submit(endpoint,args);
  let result=null,lastStatus="";
  for await(const message of job){
