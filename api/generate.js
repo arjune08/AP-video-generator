@@ -144,7 +144,7 @@ export default async function handler(req, res) {
         failures.push(provider.name + ": " + (error instanceof Error ? error.message : "unavailable"));
       }
     }
-    return sendError(res, 502, "The free LTX-2.3 public GPU is currently unavailable. " + failures.join(" | ") + " Try again later or use Local photo motion. No paid provider or Wan model was contacted.");
+    return sendError(res, 502, "The free LTX-2.3 public GPU is currently unavailable. " + failures.join(" | ") + " Try again later or use Local photo motion. No paid provider was contacted.");
   } catch (error) {
     return sendError(res, 502, error instanceof Error ? error.message : "Free video generation failed.");
   }
