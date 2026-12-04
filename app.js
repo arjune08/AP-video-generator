@@ -34,7 +34,11 @@ async function publishAiVideo(videoUrl,prompt,durationSeconds,modelName){
 }
 async function runHfProvider(space,endpoint,args,label){
  const {Client}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
- const client=await Client.connect(space,{events:["status","data"]});
+ const hfToken=($("#hfTokenInput")?.value||"").trim();
+ if(hfToken&&!hfToken.startsWith("hf_"))throw new Error("Hugging Face token must start with hf_. Check the token and try again.");
+ const options={events:["status","data"]};
+ if(hfToken)options.token=hfToken;
+ const client=await Client.connect(space,options);
  const job=client.submit(endpoint,args);
  let result=null,lastStatus="";
  for await(const message of job){
@@ -120,6 +124,17 @@ async function generateAiVideo(prompt){
     const message=error?.message||String(error)||"Unknown provider error";
     failures.push(provider.name+": "+message);
     console.warn("[AP Studio] Provider failed:",provider.name,message);
+    if(/zero.?gpu quota|exceeded.*quota|quota.*exceeded|requested vs.*left|more quota/i.test(message)){
+     const tokenAdded=Boolean(($("#hfTokenInput")?.value||"").trim());
+     const help=tokenAdded
+      ?"Your Hugging Face account quota is also exhausted. Wait for its daily reset; other Spaces use the same account quota."
+      :"Add your own Hugging Face read token above. Anonymous GPU quota is smaller; a free signed-in account may have a larger daily allowance.";
+     $("#renderStatus").textContent="Hugging Face daily GPU quota is too low for this request. "+help;
+     $("#renderPercent").textContent="Quota limit";
+     $("#progressBar").style.width="100%";
+     toast("Generation stopped to avoid wasting your remaining GPU quota. "+help);
+     return;
+    }
    }
   }
   const details=failures.join(" | ");
