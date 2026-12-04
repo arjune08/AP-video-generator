@@ -102,12 +102,8 @@ async function generateAiVideo(prompt){
    return {url:resolveHfVideo(Array.isArray(out)?out[0]:out,"ks2047/minimax-h3"),duration:durationSeconds};
   }},
   {name:"MiniMax H3 · Reference Space",timeout:10*60*1000,run:async()=>{
-   const out=await runHfProvider("multimodalart/minimax-h3-reference","/generate",[styledPrompt,null,image,null,null,canvas,false,durationSeconds,28,seed],"MiniMax H3 Reference");
+   const out=await runHfProvider("multimodalart/minimax-h3-reference","/generate",[styledPrompt,image,null,null,canvas,null,null,null,null,null,null,null,null,null,null,true,durationSeconds,28,seed,false],"MiniMax H3 Reference");
    return {url:resolveHfVideo(Array.isArray(out)?out[0]:out,"multimodalart/minimax-h3-reference"),duration:durationSeconds};
-  }},
-  {name:"MiniMax H3 Turbo · Independent Space",timeout:10*60*1000,run:async()=>{
-   const out=await runHfProvider("wank3r/minimax-h3","/generate",[styledPrompt,image,null,canvas,durationSeconds,28,seed,false,true,false],"MiniMax H3 Turbo");
-   return {url:resolveHfVideo(Array.isArray(out)?out[0]:out,"wank3r/minimax-h3"),duration:durationSeconds};
   }}
  ];
  try{
@@ -127,7 +123,7 @@ async function generateAiVideo(prompt){
    }
   }
   const details=failures.join(" | ");
-  $("#renderStatus").textContent="All "+providers.length+" free Hugging Face providers failed: "+details.slice(0,300);
+  $("#renderStatus").textContent="All "+providers.length+" free Hugging Face routes failed. Details: "+details.slice(0,300);
   $("#renderPercent").textContent="Retry";$("#progressBar").style.width="100%";
   toast("All free AI engines failed. "+details.slice(0,420));console.error("[AP Studio] All provider attempts failed",failures);
  }finally{
