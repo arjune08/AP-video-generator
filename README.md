@@ -17,6 +17,7 @@ The Higgsfield SDK is used only on the server. Never put credentials in browser 
 3. Open `.env.local` on your own computer and set `HF_CREDENTIALS=key-id:key-secret`. Do not send the value in chat.
 4. Keep `.env.local` private. It is ignored by Git.
 5. For Vercel deployment, add `HF_CREDENTIALS` as an encrypted server environment variable in the Vercel project settings, then redeploy.
+6. The paid API route is disabled by default. Set `SEEDANCE_ENABLED=true` only after adding proper site authentication and usage limits; otherwise anyone who can reach a public endpoint could consume your API credits.
 
 ## Run the SDK example
 
