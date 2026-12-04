@@ -4,20 +4,11 @@ export const config = { api: { bodyParser: false }, maxDuration: 300 };
 
 const PROVIDERS = [
   {
-    name: "Wan 2.2 · primary free GPU",
-    base: "https://cbensimon-wan2-2-fp8da-aoti-preview2.hf.space",
+    name: "LTX-2.3 · primary free GPU",
+    base: "https://lightricks-ltx-2-3.hf.space",
     endpoint: "generate_video",
-    build: ({ inputImage, prompt, durationSeconds, seed }) => [
-      inputImage, null, prompt, 6, NEGATIVE, durationSeconds, 1, 1,
-      seed, true, 6, "UniPCMultistep", 3.0, 16, false, true,
-    ],
-  },
-  {
-    name: "Wan 2.2 · backup public GPU",
-    base: "https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space",
-    endpoint: "generate_video",
-    build: ({ inputImage, prompt, durationSeconds, seed }) => [
-      inputImage, prompt, 6, NEGATIVE, durationSeconds, 1, 1, seed, true,
+    build: ({ inputImage, prompt, durationSeconds, seed, width, height }) => [
+      inputImage, prompt, durationSeconds, false, seed, true, height, width,
     ],
   },
 ];
@@ -75,7 +66,7 @@ function findVideo(value, base) {
   }
   return null;
 }
-async function generateWith(provider, image, prompt, durationSeconds, filename, mimeType) {
+async function generateWith(provider, image, prompt, durationSeconds, filename, mimeType, width, height) {
   const upload = new FormData();
   upload.append("files", new Blob([image], { type: mimeType }), filename);
   const uploaded = await fetch(provider.base + "/gradio_api/upload", { method: "POST", body: upload });
@@ -94,7 +85,7 @@ async function generateWith(provider, image, prompt, durationSeconds, filename, 
   const submitted = await fetch(provider.base + "/gradio_api/call/" + provider.endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ data: provider.build({ inputImage, prompt, durationSeconds, seed }) }),
+    body: JSON.stringify({ data: provider.build({ inputImage, prompt, durationSeconds, seed, width, height }) }),
   });
   if (!submitted.ok) throw new Error("Provider rejected the job (" + submitted.status + ").");
   const job = await submitted.json();
@@ -137,11 +128,13 @@ export default async function handler(req, res) {
     let params = {};
     try { params = JSON.parse(paramsPart?.data.toString("utf8") || "{}"); } catch {}
     const prompt = String(params.prompt || "Make this image come alive with natural cinematic motion.").slice(0, 800);
-    const durationSeconds = Math.min(10, Math.max(0.5, Number(params.durationSeconds) || 5));
+    const durationSeconds = Math.min(10, Math.max(1, Number(params.durationSeconds) || 3));
+    const width = Math.min(1536, Math.max(512, Number(params.width) || 768));
+    const height = Math.min(1536, Math.max(512, Number(params.height) || 512));
     const failures = [];
     for (const provider of PROVIDERS) {
       try {
-        const videoUrl = await generateWith(provider, image.data, prompt, durationSeconds, image.filename || "photo.jpg", image.type);
+        const videoUrl = await generateWith(provider, image.data, prompt, durationSeconds, image.filename || "photo.jpg", image.type, width, height);
         res.statusCode = 200;
         res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -151,7 +144,7 @@ export default async function handler(req, res) {
         failures.push(provider.name + ": " + (error instanceof Error ? error.message : "unavailable"));
       }
     }
-    return sendError(res, 502, "All free video providers are currently unavailable. " + failures.join(" | ") + " Try again later or use Local photo motion. No paid provider was contacted.");
+    return sendError(res, 502, "The free LTX-2.3 public GPU is currently unavailable. " + failures.join(" | ") + " Try again later or use Local photo motion. No paid provider or Wan model was contacted.");
   } catch (error) {
     return sendError(res, 502, error instanceof Error ? error.message : "Free video generation failed.");
   }
