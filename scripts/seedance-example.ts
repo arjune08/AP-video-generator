@@ -1,5 +1,7 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import { config, higgsfield } from "@higgsfield/client/v2";
+
+dotenv.config({ path: ".env.local" });
 
 const credentials = process.env.HF_CREDENTIALS;
 if (!credentials) {
