@@ -1,4 +1,4 @@
-import { config, higgsfield } from "@higgsfield/client/v2";
+import { config as configureHiggsfield, higgsfield } from "@higgsfield/client/v2";
 
 export const config = { maxDuration: 300 };
 
@@ -24,7 +24,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "This configured example uses 720p and 16:9." });
     }
 
-    config({ credentials: process.env.HF_CREDENTIALS });
+    configureHiggsfield({ credentials: process.env.HF_CREDENTIALS });
     const result = await higgsfield.subscribe(
       "bytedance/seedance-2.5/text-to-video",
       {
