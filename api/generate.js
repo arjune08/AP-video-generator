@@ -50,6 +50,7 @@ function findVideo(value, base) {
   if (!value) return null;
   if (typeof value === "string") {
     if (/^https?:\/\//i.test(value)) return value;
+    if (value.startsWith("/gradio_api/file=")) return base + value;
     if (/\.(mp4|webm)(\?|$)/i.test(value) || value.startsWith("/")) {
       return base + "/gradio_api/file=" + value;
     }
@@ -94,8 +95,8 @@ async function generateWith(provider, image, prompt, durationSeconds, filename, 
     headers: { Accept: "text/event-stream" },
   });
   if (!result.ok || !result.body) throw new Error("Could not read provider result (" + result.status + ").");
-  const stream = await result.text();
-  const blocks = stream.split("\n\n");
+  const stream = (await result.text()).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const blocks = stream.split(/\n\n+/);
   const completeBlock = blocks.find(block => block.split("\n").some(line => line.trim() === "event: complete"));
   const errorBlock = blocks.find(block => block.split("\n").some(line => line.trim() === "event: error"));
   const complete = completeBlock?.split("\n").find(line => line.startsWith("data:"));
