@@ -54,6 +54,8 @@ export default async function handler(req, res) {
     let params = {};
     try { params = JSON.parse(paramsPart?.data.toString("utf8") || "{}"); } catch {}
     const prompt = String(params.prompt || "Make this image come alive with natural, cinematic motion.").slice(0, 800);
+    // This Space supports 8–160 frames at 16 fps (max 10 seconds).
+    const durationSeconds = Math.min(10, Math.max(0.5, Number(params.durationSeconds) || 10));
     const upload = new FormData();
     upload.append("files", new Blob([image.data], { type: image.type }), image.filename || "photo.jpg");
     const uploadRes = await fetch(HF + "/gradio_api/upload", { method: "POST", body: upload });
@@ -61,7 +63,7 @@ export default async function handler(req, res) {
     const paths = await uploadRes.json();
     if (!Array.isArray(paths) || !paths[0]) throw new Error("The free GPU returned an unexpected upload response.");
     const inputImage = { path: paths[0], url: HF + "/gradio_api/file=" + paths[0], orig_name: image.filename || "photo.jpg", size: image.data.length, mime_type: image.type, meta: { _type: "gradio.FileData" } };
-    const data = [inputImage, null, prompt, 6, NEGATIVE, 3.5, 1, 1, 42, true, 6, "UniPCMultistep", 3.0, 16, false, true];
+    const data = [inputImage, null, prompt, 6, NEGATIVE, durationSeconds, 1, 1, Math.floor(Math.random() * 2147483647), true, 6, "UniPCMultistep", 3.0, 16, false, true];
     const submit = await fetch(HF + "/gradio_api/call/generate_video", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data }) });
     if (!submit.ok) throw new Error("The free GPU rejected the request (" + submit.status + "). Try again later.");
     const job = await submit.json();
