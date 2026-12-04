@@ -104,9 +104,12 @@ async function generateWith(provider, image, prompt, durationSeconds, filename, 
   });
   if (!result.ok || !result.body) throw new Error("Could not read provider result (" + result.status + ").");
   const stream = await result.text();
-  const complete = stream.split("\n").find(line => line.startsWith("data:") && stream.includes("event: complete"));
-  const errorLine = stream.split("\n").find(line => line.startsWith("data:") && stream.includes("event: error"));
-  if (errorLine && !complete) throw new Error(errorLine.slice(5).trim().replace(/^["']|["']$/g, ""));
+  const blocks = stream.split("\n\n");
+  const completeBlock = blocks.find(block => block.split("\n").some(line => line.trim() === "event: complete"));
+  const errorBlock = blocks.find(block => block.split("\n").some(line => line.trim() === "event: error"));
+  const complete = completeBlock?.split("\n").find(line => line.startsWith("data:"));
+  const errorLine = errorBlock?.split("\n").find(line => line.startsWith("data:"));
+  if (errorLine && !complete) throw new Error(errorLine.slice(5).trim());
   if (!complete) throw new Error("Provider finished without a completed video event.");
   let payload;
   try { payload = JSON.parse(complete.slice(5).trim()); } catch { throw new Error("Provider returned an unreadable result."); }
