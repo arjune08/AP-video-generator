@@ -1,6 +1,6 @@
 // Vercel serverless proxy for the public Wan 2.2 Hugging Face Space.
 // No API key is required. The upstream GPU is shared and may queue or sleep.
-export const config = { api: { bodyParser: false }, maxDuration: 60 };
+export const config = { api: { bodyParser: false }, maxDuration: 300 };
 const HF = "https://cbensimon-wan2-2-fp8da-aoti-preview2.hf.space";
 const NEGATIVE = "low quality, blurry, distorted face, malformed hands, extra fingers, frozen motion, subtitles, watermark";
 async function readBody(req) {
