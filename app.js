@@ -16,54 +16,80 @@ function cover(ctx,img,w,h,zoom=1,pan=0){const s=Math.max(w/img.width,h/img.heig
 function drawStill(){if(!photo)return;const c=$("#videoCanvas"),ctx=c.getContext("2d");ctx.clearRect(0,0,c.width,c.height);cover(ctx,photo,c.width,c.height,1);c.dataset.ready="true"}
 $("#generateBtn").addEventListener("click",async()=>{const prompt=$("#imagePrompt").value.trim();if(!photo){toast("Upload your photo first.");return}if(!prompt){toast("Describe the movement first.");return}if(generationMode==="ai"){await generateAiVideo(prompt);return}if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){toast("Your browser does not support local video recording. Try Chrome.");return}await renderVideo(prompt)});
 
+function findGeneratedVideo(value){
+ if(!value)return null;
+ if(typeof value==="string")return value;
+ if(Array.isArray(value)){for(const item of value){const found=findGeneratedVideo(item);if(found)return found}return null}
+ if(typeof value==="object"){for(const key of ["url","video","path","value","data"]){if(value[key]){const found=findGeneratedVideo(value[key]);if(found)return found}}}
+ return null;
+}
+async function publishAiVideo(videoUrl,prompt,durationSeconds,modelName){
+ let finalUrl=videoUrl;
+ if(voiceBlob){$("#renderStatus").textContent="Adding your uploaded voice track…";const mixedBlob=await muxVideoWithAudio(videoUrl,voiceBlob);finalUrl=URL.createObjectURL(mixedBlob);}
+ let video=$("#aiResultVideo");if(!video){video=document.createElement("video");video.id="aiResultVideo";video.controls=true;video.playsInline=true;video.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05070b;z-index:2";$("#previewFrame").appendChild(video)}
+ video.src=finalUrl;video.classList.remove("hidden");$("#previewPlaceholder").classList.add("hidden");
+ const link=$("#downloadLink");link.href=finalUrl;link.download="ap-ai-video-with-audio.mp4";link.classList.remove("hidden");
+ $("#renderStatus").textContent=modelName+" · video and synchronized audio ready";$("#renderPercent").textContent="Ready";$("#progressBar").style.width="100%";
+ projects.unshift({id:Date.now(),title:prompt.slice(0,60),prompt,seconds:durationSeconds,ratio:$("#ratio").value,language:voiceBlob?"AI video + uploaded voice":"AI video · generated synchronized audio",style:modelName,date:new Date().toISOString()});projects=projects.slice(0,50);save();toast(modelName+" generated your "+durationSeconds+" second video with audio.");
+}
 async function generateAiVideo(prompt){
- const button=$("#generateBtn");button.disabled=true;button.textContent="Connecting to free AI…";$("#renderProgress").classList.remove("hidden");$("#downloadLink").classList.add("hidden");$("#renderStatus").textContent="Connecting directly to Hugging Face…";$("#renderPercent").textContent="Waiting";$("#progressBar").style.width="5%";
+ const button=$("#generateBtn"),durationSeconds=Math.min(10,Math.max(1,Number($("#duration").value)||10));
+ button.disabled=true;button.textContent="Connecting to free AI…";$("#renderProgress").classList.remove("hidden");$("#downloadLink").classList.add("hidden");$("#renderStatus").textContent="Connecting to free AI video engines…";$("#renderPercent").textContent="Waiting";$("#progressBar").style.width="5%";
+ const file=$("#imageInput").files?.[0];
  try{
-  const file=$("#imageInput").files?.[0];if(!file)throw new Error("Please reselect your image and try again.");
-  const durationSeconds=Math.min(10,Math.max(1,Number($("#duration").value)||10));
-  const styledPrompt=prompt+"\nVisual direction: "+$("#style").value+". Preserve the main subject and create smooth, physically plausible cinematic motion. Generate synchronized audio throughout the full clip, with natural scene ambience and the exact requested spoken dialogue when the prompt asks for speech. Do not return a silent video.";
-  const ratio=photo.width/photo.height,width=ratio>1.2?768:ratio<0.85?512:768,height=ratio>1.2?512:ratio<0.85?768:768;
-  $("#renderStatus").textContent="Loading the official Gradio client…";
+  if(!file)throw new Error("Please reselect your image and try again.");
   const {Client,handle_file}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
-  const app=await Client.connect("Lightricks/LTX-2-3");
-  $("#renderStatus").textContent="Submitting your 10-second video to the free GPU queue…";
+  const styledPrompt=prompt+"\nVisual direction: "+$("#style").value+". Preserve the main subject and create smooth, physically plausible cinematic motion. Generate synchronized audio throughout the full clip, including natural ambience, sound effects, and requested dialogue. Do not return a silent video.";
+  const ratio=photo.width/photo.height,width=ratio>1.2?768:ratio<0.85?512:768,height=ratio>1.2?512:768;
+  $("#renderStatus").textContent="Primary engine: LTX-2.3 · connecting…";
+  const ltx=await Client.connect("Lightricks/LTX-2-3");
+  $("#renderStatus").textContent="LTX-2.3 · waiting for free GPU…";
   const seed=Math.floor(Math.random()*2147483647);
-  const job=app.submit("/generate_video",[handle_file(file),styledPrompt,durationSeconds,false,seed,true,height,width]);
+  const job=ltx.submit("/generate_video",[handle_file(file),styledPrompt,durationSeconds,false,seed,true,height,width]);
   let output=null;
   for await(const message of job){
    if(message.type==="status"){
-    const position=message.position;
-    $("#renderStatus").textContent=Number.isFinite(position)?"Waiting in free GPU queue · position "+position:"Generating video and synchronized audio…";
-    $("#renderPercent").textContent="Working";
-    $("#progressBar").style.width="35%";
+    $("#renderStatus").textContent=Number.isFinite(message.position)?"LTX-2.3 queue · position "+message.position:"LTX-2.3 generating video + audio…";
+    $("#renderPercent").textContent="Working";$("#progressBar").style.width="30%";
    }
    if(message.type==="data"){output=message.data;break}
   }
-  if(!output)throw new Error("The free GPU queue ended without returning a video. Please try again.");
-  const videoObject=Array.isArray(output)?output[0]:output;
-  function locate(v){
-   if(!v)return null;
-   if(typeof v==="string")return v;
-   if(Array.isArray(v)){for(const x of v){const found=locate(x);if(found)return found}return null}
-   if(typeof v==="object"){for(const k of ["url","video","path","value","data"]){if(v[k]){const found=locate(v[k]);if(found)return found}}}
-   return null;
-  }
-  let videoUrl=locate(videoObject);
-  if(!videoUrl)throw new Error("The model finished but did not return a playable video file.");
+  if(!output)throw new Error("LTX-2.3 queue ended without a video.");
+  let videoUrl=findGeneratedVideo(Array.isArray(output)?output[0]:output);
+  if(!videoUrl)throw new Error("LTX-2.3 returned no playable video.");
   if(!/^https?:\/\//i.test(videoUrl))videoUrl="https://lightricks-ltx-2-3.hf.space/gradio_api/file="+videoUrl;
-  let finalUrl=videoUrl;
-  if(voiceBlob){$("#renderStatus").textContent="Adding your uploaded voice track…";const mixedBlob=await muxVideoWithAudio(videoUrl,voiceBlob);finalUrl=URL.createObjectURL(mixedBlob);}
-  let video=$("#aiResultVideo");if(!video){video=document.createElement("video");video.id="aiResultVideo";video.controls=true;video.playsInline=true;video.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05070b;z-index:2";$("#previewFrame").appendChild(video)}
-  video.src=finalUrl;video.classList.remove("hidden");$("#previewPlaceholder").classList.add("hidden");
-  const link=$("#downloadLink");link.href=finalUrl;link.download=voiceBlob?"ap-ai-video-with-audio.webm":"ap-ai-video.mp4";link.classList.remove("hidden");
-  $("#renderStatus").textContent="LTX-2.3 · video and generated audio ready";$("#renderPercent").textContent="Ready";$("#progressBar").style.width="100%";
-  projects.unshift({id:Date.now(),title:prompt.slice(0,60),prompt,seconds:durationSeconds,ratio:$("#ratio").value,language:voiceBlob?"AI video + uploaded voice":"AI video · generated synchronized audio",style:"LTX-2.3",date:new Date().toISOString()});projects=projects.slice(0,50);save();toast("Your "+durationSeconds+" second AI video is ready. Tap Download.");
- }catch(error){
-  $("#renderStatus").textContent="AI generation failed";$("#renderPercent").textContent="Retry";
-  toast(error?.message||"Free AI video generation failed. Please retry when the free GPU queue is available.");
- }finally{button.disabled=false;button.innerHTML=generationMode==="ai"?"Generate LTX-2.3 video <span>↗</span>":"Create local video <span>↗</span>"}
+  await publishAiVideo(videoUrl,prompt,durationSeconds,"LTX-2.3");
+ }catch(primaryError){
+  const primaryMessage=primaryError?.message||"LTX-2.3 is unavailable.";
+  try{
+   if(!file)throw primaryError;
+   $("#renderStatus").textContent="LTX-2.3 unavailable · switching to MiniMax H3 AI…";$("#renderPercent").textContent="Backup AI";$("#progressBar").style.width="40%";
+   const {Client,handle_file}=await import("https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js");
+   const h3=await Client.connect("multimodalart/minimax-h3");
+   const ratio=photo.width/photo.height;
+   const canvas=ratio>1.55?"960x544 · 16:9 fast":ratio>1.12?"768x576 · 4:3 fast":ratio<0.62?"544x960 · 9:16 fast":ratio<0.86?"576x768 · 3:4 fast":"544x544 · 1:1 fast";
+   const h3Prompt=prompt+"\nAudio: generate synchronized stereo audio for the entire scene, including natural ambience, sound effects, and any dialogue requested in the prompt.";
+   $("#renderStatus").textContent="MiniMax H3 · submitting image-to-video + audio…";
+   const job=h3.submit("/generate",[h3Prompt,handle_file(file),null,canvas,Math.max(2,durationSeconds),10,Math.floor(Math.random()*2147483647),false]);
+   let output=null;
+   for await(const message of job){
+    if(message.type==="status"){
+     $("#renderStatus").textContent=Number.isFinite(message.position)?"MiniMax H3 free queue · position "+message.position:"MiniMax H3 generating video + synchronized audio…";
+     $("#renderPercent").textContent="Backup AI";$("#progressBar").style.width="65%";
+    }
+    if(message.type==="data"){output=message.data;break}
+   }
+   if(!output)throw new Error("MiniMax H3 queue ended without a video.");
+   let videoUrl=findGeneratedVideo(Array.isArray(output)?output[0]:output);
+   if(!videoUrl)throw new Error("MiniMax H3 returned no playable video.");
+   if(!/^https?:\/\//i.test(videoUrl))videoUrl="https://multimodalart-minimax-h3.hf.space/gradio_api/file="+videoUrl;
+   await publishAiVideo(videoUrl,prompt,durationSeconds,"MiniMax H3");
+  }catch(backupError){
+   $("#renderStatus").textContent="Both AI video engines are unavailable";$("#renderPercent").textContent="Retry";
+   toast("LTX-2.3 failed: "+primaryMessage+" · MiniMax H3 failed: "+(backupError?.message||"unknown error")+". No photo-motion fallback was created.");
+  }
+ }finally{button.disabled=false;button.innerHTML=generationMode==="ai"?"Generate AI video <span>↗</span>":"Create local video <span>↗</span>"}
 }
-
 async function muxVideoWithAudio(sourceUrl,audioBlob){
  const response=await fetch("/api/video?url="+encodeURIComponent(sourceUrl));
  if(!response.ok)throw new Error("Could not prepare the AI video for audio mixing ("+response.status+"). Please retry.");
