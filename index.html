@@ -4,6 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#080b14">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AP Studio">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <meta name="description" content="Create animated videos from your photos with browser-based motion, narration and sound.">
   <title>AP Studio — Free AI Video Creator</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,7 +33,7 @@
     </aside>
 
     <main class="main">
-      <header class="topbar"><button class="mobile-menu" id="menuBtn" aria-label="Open menu">☰</button><div class="breadcrumb">Workspace <span>/</span> <b id="crumb">Create video</b></div><div class="top-actions"><span class="demo-pill"><i></i> DEMO MODE</span><button class="help-btn" id="helpBtn">Help ↗</button></div></header>
+      <header class="topbar"><button class="mobile-menu" id="menuBtn" aria-label="Open menu">☰</button><div class="breadcrumb">Workspace <span>/</span> <b id="crumb">Create video</b></div><div class="top-actions"><button class="help-btn" id="installAppBtn" hidden>＋ Install app</button><span class="demo-pill"><i></i> DEMO MODE</span><button class="help-btn" id="helpBtn">Help ↗</button></div></header>
 
       <section class="page active-page" id="createPage">
         <div class="hero">
@@ -70,5 +76,12 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <dialog id="conceptDialog"><div class="dialog-head"><span class="eyebrow"><span></span> CONCEPT SAVED</span><button id="closeDialog" aria-label="Close">×</button></div><div class="dialog-icon">✦</div><h2>Your idea is ready.</h2><p>Your video brief has been saved to My Projects. Your prompt brief has been saved. Video generation is available from the Create Video workspace.</p><button class="generate-btn full-btn" id="viewLibraryBtn">View my projects ↗</button></dialog>
   <script src="app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(console.error));
+    let installPrompt; const installButton=document.getElementById("installAppBtn");
+    window.addEventListener("beforeinstallprompt", event => { event.preventDefault(); installPrompt=event; installButton.hidden=false; });
+    installButton.addEventListener("click", async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt=null; installButton.hidden=true; });
+    window.addEventListener("appinstalled", () => { installButton.hidden=true; });
+  </script>
 </body>
 </html>
