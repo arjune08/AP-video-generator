@@ -73,10 +73,11 @@ async function publishAiVideo(videoUrl,prompt,durationSeconds,modelName){
 }
 async function runProviderWithTimeout(provider,timeoutMs){
  let timer;
- try{return await Promise.race([provider.run(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Free Hugging Face GPU queue timed out after "+Math.round(timeoutMs/60000)+" minutes.")),timeoutMs)})])}
+ try{return await Promise.race([provider.run(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Connection/generation timed out after "+Math.ceil(timeoutMs/1000)+" seconds. Skipping this engine.")),timeoutMs)})])}
  finally{if(timer)clearTimeout(timer)}
 }
 async function generateAiVideo(prompt){
+ const generationDeadline=Date.now()+5*60*1000;
  const button=$("#generateBtn"),durationSeconds=Math.min(10,Math.max(1,Number($("#duration").value)||10));
  button.disabled=true;button.textContent="Connecting to Hugging Face…";$("#renderProgress").classList.remove("hidden");$("#downloadLink").classList.add("hidden");$("#renderStatus").textContent="Connecting to Hugging Face AI providers…";$("#renderPercent").textContent="Starting";$("#progressBar").style.width="3%";
  const file=$("#imageInput").files?.[0],failures=[];
@@ -88,36 +89,38 @@ async function generateAiVideo(prompt){
  const image=handle_file(file);
  const ltx25Dims=ratio>1.2?[832,1472]:ratio<0.85?[1472,832]:[1024,1024];
  const providers=[
-  {name:"LTX-2.3 Official · Audio/Video",timeout:8*60*1000,run:async()=>{
+  {name:"LTX-2.3 Official · Audio/Video",timeout:60*1000,run:async()=>{
    const out=await runHfProvider("Lightricks/LTX-2-3","/generate_video",[image,styledPrompt,durationSeconds,false,seed,true,ratio>1.2?512:768,ratio>1.2?768:512],"LTX-2.3 Official");
    return {url:resolveHfVideo(Array.isArray(out)?out[0]:out,"Lightricks/LTX-2-3"),duration:durationSeconds};
   }},
-  {name:"LTX-2.5 Official · Audio/Video",timeout:10*60*1000,run:async()=>{
+  {name:"LTX-2.5 Official · Audio/Video",timeout:60*1000,run:async()=>{
    const clipDuration=Math.min(5,durationSeconds),[height,width]=ltx25Dims;
    const out=await runHfProvider("Lightricks/LTX-2.5","/run",[styledPrompt,image,height,width,clipDuration,seed,"conv",false,true,false],"LTX-2.5 Official");
    return {url:resolveHfVideo(Array.isArray(out)?out[0]:out,"Lightricks/LTX-2-5"),duration:clipDuration};
   }},
-  {name:"MiniMax H3 · Official Community Space",timeout:10*60*1000,run:async()=>{
+  {name:"MiniMax H3 · Official Community Space",timeout:60*1000,run:async()=>{
    const out=await runHfProvider("multimodalart/minimax-h3","/generate",[styledPrompt,image,null,canvas,durationSeconds,28,seed,false],"MiniMax H3");
    return {url:resolveHfVideo(Array.isArray(out)?out[0]:out,"multimodalart/minimax-h3"),duration:durationSeconds};
   }},
-  {name:"MiniMax H3 · Independent Space",timeout:10*60*1000,run:async()=>{
+  {name:"MiniMax H3 · Independent Space",timeout:60*1000,run:async()=>{
    const out=await runHfProvider("ks2047/minimax-h3","/generate",[styledPrompt,image,null,canvas,durationSeconds,28,seed],"MiniMax H3 Independent");
    return {url:resolveHfVideo(Array.isArray(out)?out[0]:out,"ks2047/minimax-h3"),duration:durationSeconds};
   }},
-  {name:"MiniMax H3 · Reference Space",timeout:10*60*1000,run:async()=>{
+  {name:"MiniMax H3 · Reference Space",timeout:60*1000,run:async()=>{
    const out=await runHfProvider("multimodalart/minimax-h3-reference","/generate",[styledPrompt,image,null,null,canvas,null,null,null,null,null,null,null,null,null,null,true,durationSeconds,28,seed,false],"MiniMax H3 Reference");
    return {url:resolveHfVideo(Array.isArray(out)?out[0]:out,"multimodalart/minimax-h3-reference"),duration:durationSeconds};
   }}
  ];
  try{
   for(let i=0;i<providers.length;i++){
+   const remaining=generationDeadline-Date.now();
+   if(remaining<=0){failures.push("Overall 5-minute generation limit reached.");break;}
    const provider=providers[i];
    $("#renderStatus").textContent="Trying "+provider.name+" ("+(i+1)+"/"+providers.length+")…";
    $("#renderPercent").textContent="Engine "+(i+1)+"/"+providers.length;
    $("#progressBar").style.width=(5+i*(85/providers.length))+"%";
    try{
-    const generated=await runProviderWithTimeout(provider,provider.timeout);
+    const generated=await runProviderWithTimeout(provider,Math.min(provider.timeout,remaining));
     await publishAiVideo(generated.url,prompt,generated.duration,provider.name);
     return;
    }catch(error){
@@ -138,7 +141,7 @@ async function generateAiVideo(prompt){
    }
   }
   const details=failures.join(" | ");
-  $("#renderStatus").textContent="All "+providers.length+" free Hugging Face routes failed. Details: "+details.slice(0,300);
+  $("#renderStatus").textContent="No free AI engine completed within 5 minutes. Details: "+details.slice(0,300);
   $("#renderPercent").textContent="Retry";$("#progressBar").style.width="100%";
   toast("All free AI engines failed. "+details.slice(0,420));console.error("[AP Studio] All provider attempts failed",failures);
  }finally{
