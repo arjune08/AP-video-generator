@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "AP Studio — AI Video Generator",
+  "short_name": "AP Studio",
+  "description": "Create AI videos from your photos with AP Studio.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#080b14",
+  "theme_color": "#080b14",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
